@@ -29,7 +29,7 @@ from .utils import (
 
 
 logger = logging.get_logger(__name__)
-
+_DEBUG = False
 
 # TODO Deprecate when all models have the attention interface
 def flash_attn_supports_top_left_mask():
@@ -122,6 +122,18 @@ def _lazy_define_process_function(flash_function):
         fa_param = _hf_api_to_flash_mapping.get(param, param)
         supports_mapping[fa_param] = fa_param in flash_parameters
 
+    if _DEBUG:
+        # ====== DEBUG: 确认 learnable_sink 映射是否生效 ======
+        print(f"\n{'='*60}")
+        print(f"[SINK DEBUG] _hf_api_to_flash_mapping = {_hf_api_to_flash_mapping}")
+        print(f"[SINK DEBUG] flash_parameters (底层FA2函数参数) = {list(flash_parameters.keys())}")
+        print(f"[SINK DEBUG] supports_mapping = {supports_mapping}")
+        _sink_supported = supports_mapping.get('learnable_sink', 'KEY_NOT_FOUND')
+        print(f"[SINK DEBUG] supports_mapping['learnable_sink'] = {_sink_supported}")
+        print(f"{'='*60}\n")
+        # ====== END DEBUG ======
+
+    
     return partial(_process_flash_attention_kwargs, supports_mapping=supports_mapping)
 
 
@@ -524,8 +536,16 @@ def _process_flash_attention_kwargs(
     #if supports_mapping["s_aux"] and s_aux is not None:
     #    flash_kwargs["s_aux"] = s_aux
     if supports_mapping["learnable_sink"] and s_aux is not None:
-        flash_kwargs["learnable_sink"] = s_aux
-
+        flash_kwargs["learnable_sink"] = s_aux.float() #need to convert to fp32 type!
+        if _DEBUG:
+            # ====== DEBUG: 确认 learnable_sink 实际被传递 ======
+            print(f"[SINK DEBUG] >>> learnable_sink 已加入 flash_kwargs! shape={s_aux.shape}, dtype={s_aux.dtype}")
+            # ====== END DEBUG ======
+    elif s_aux is not None:
+        if _DEBUG:
+            # ====== DEBUG: s_aux 传入了但未被添加到 flash_kwargs ======
+            print(f"[SINK DEBUG] !!! WARNING: s_aux 已传入(shape={s_aux.shape}) 但 supports_mapping['learnable_sink']={supports_mapping.get('learnable_sink', 'KEY_NOT_FOUND')}，未加入 flash_kwargs!")
+            # ====== END DEBUG ======
     return flash_kwargs
 
 
@@ -578,6 +598,14 @@ def _flash_attention_forward(
     query_states, key_states, value_states = fa_peft_integration_check(
         query_states, key_states, value_states, target_dtype
     )
+    
+    if _DEBUG:
+        # ====== DEBUG: 确认 kwargs 中是否包含 s_aux ======
+        if 's_aux' in kwargs:
+            print(f"[SINK DEBUG] _flash_attention_forward 收到 s_aux, shape={kwargs['s_aux'].shape}, dtype={kwargs['s_aux'].dtype}")
+        else:
+            print(f"[SINK DEBUG] _flash_attention_forward 未收到 s_aux (kwargs keys: {list(kwargs.keys())})")
+        # ====== END DEBUG ======
 
     # Extract the flash attention kwargs that have been requested (and are supported by the implementation)
     flash_kwargs = process_flash_kwargs_fn(
