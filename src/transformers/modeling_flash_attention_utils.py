@@ -60,6 +60,7 @@ _process_flash_kwargs_fn = None
 _hf_api_to_flash_mapping = {
     "dropout": "dropout_p",
     "sliding_window": "window_size",
+    "s_aux": "learnable_sink",
 }
 
 
@@ -520,8 +521,10 @@ def _process_flash_attention_kwargs(
         flash_kwargs["softcap"] = softcap
 
     # Only within kernel implementation atm
-    if supports_mapping["s_aux"] and s_aux is not None:
-        flash_kwargs["s_aux"] = s_aux
+    #if supports_mapping["s_aux"] and s_aux is not None:
+    #    flash_kwargs["s_aux"] = s_aux
+    if supports_mapping["learnable_sink"] and s_aux is not None:
+        flash_kwargs["learnable_sink"] = s_aux
 
     return flash_kwargs
 
